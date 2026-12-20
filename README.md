@@ -36,6 +36,11 @@ query data with `=== undefined` (a falsy check such as `if (!data)` is unaffecte
 - **Runtime:** differential tests (`pnpm test`) run every case through openapi-fetch /
   openapi-react-query and through this package, comparing requests, middleware calls,
   results and errors.
+- **Hooks:** `test/hooks.test.ts` renders both query clients with real TanStack Query and
+  React, and requires the same hook states, cache contents and requests. It covers
+  `useQuery` (errors, 204, `select`, `enabled`, cancelling), `useSuspenseQuery` with an error
+  boundary, `useInfiniteQuery` paging, `useMutation` callbacks, and app code driving the cache
+  by key (`invalidateQueries`, `fetchQuery`, `ensureQueryData`, `setQueryData`, `useQueries`).
 - **Types:** `pnpm check` compiles calls through both libraries and requires the same types.
 - **Production apps**, type-checked before and after migrating:
   - a 192-path app (TS 7.1): 0 errors before and after; instantiations 2.94M → 1.85M;

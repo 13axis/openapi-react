@@ -5,7 +5,8 @@ export default defineConfig({
     include: ["test/**/*.test.ts"],
     server: {
       deps: {
-        // Bundled with the tests so the `@tanstack/react-query` mock reaches it too.
+        // Bundled with the tests so the `@tanstack/react-query` mock in query.test.ts reaches
+        // it too (hooks.test.ts runs both libraries on the real one).
         inline: ["openapi-react-query"],
       },
     },
