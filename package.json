@@ -1,6 +1,6 @@
 {
   "name": "@axisma/openapi-react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Typed fetch and TanStack Query clients for the Routes map @axisma/openapi-tsgen generates",
   "repository": {
     "type": "git",
