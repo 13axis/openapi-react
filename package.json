@@ -7,11 +7,16 @@
     "url": "git+https://github.com/13axis/openapi-react.git"
   },
   "license": "MIT",
+  "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9",
   "type": "module",
   "sideEffects": false,
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -29,7 +34,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "changeset": "changeset"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.80.0"
@@ -40,9 +46,11 @@
     }
   },
   "devDependencies": {
+    "@changesets/changelog-github": "2.0.1",
+    "@changesets/cli": "3.2.0",
     "@tanstack/react-query": "5.105.0",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.3.4",
+    "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^31.3.0",
     "openapi-fetch": "0.17.0",

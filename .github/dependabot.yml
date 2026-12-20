@@ -1,0 +1,24 @@
+# Weekly update pull requests. Each must pass CI, including pnpm audit, signature checks, OSV
+# and dependency review, before it can merge. The cooldown waits 7 days after a release, the
+# same rule as pnpm's minimumReleaseAge and the pinned actions.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

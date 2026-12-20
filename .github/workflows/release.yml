@@ -1,0 +1,225 @@
+name: Release
+
+# Releases follow changesets, as TanStack's do:
+#
+# 1. Pull requests add a changeset (`pnpm changeset`): the bump and a changelog line.
+# 2. On main, the version job collects pending changesets into a "Version Packages" pull
+#    request that bumps package.json and updates CHANGELOG.md.
+# 3. Merging that pull request leaves main with no changesets and a version npm doesn't have
+#    yet; the next jobs test, publish and tag that version.
+#
+# Unlike a single release job, the work is split by what it may touch:
+# - version: runs changesets only (dependencies' install scripts are blocked by
+#   pnpm-workspace.yaml), with rights to push the version branch and open its pull request.
+# - build: runs the full test suite and packs the tarball, with no rights at all.
+# - publish: installs nothing and publishes that tarball with npm trusted publishing (a
+#   short-lived token npm issues to this workflow, in the "npm" environment; no npm token is
+#   stored anywhere) and provenance.
+# - github-release: creates the vX.Y.Z tag and release from the changelog.
+#
+# Run it by hand (Actions > Release > Run workflow) to rehearse a release of the current
+# version: everything runs, the publish step is `npm publish --dry-run`, nothing is tagged.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Releases run one at a time and are never cancelled midway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version pull request
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push the changeset-release/main branch
+      pull-requests: write # open or update the Version Packages pull request
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            nodejs.org:443
+            registry.npmjs.org:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # changelog entries link the commit that added each changeset
+          persist-credentials: false # changesets pushes through the GitHub API instead
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      # Commits go through the GitHub API, signed by GitHub.
+      - id: changesets
+        if: github.event_name == 'push'
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version-script: pnpm changeset version
+          pr-title: "chore: version packages"
+          commit-message: "chore: version packages"
+          create-github-releases: false
+          push-git-tags: false
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Release when no changesets are pending and npm doesn't have this version yet.
+      - id: check
+        name: Is there a version to release?
+        env:
+          EVENT: ${{ github.event_name }}
+          PENDING: ${{ steps.changesets.outputs.has-changesets }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" != "push" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PENDING" = "true" ]; then
+            echo "Changesets pending: the Version Packages pull request is up to date."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif npm view "@axisma/openapi-react@$version" version > /dev/null 2>&1; then
+            echo "$version is already on npm."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing $version."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Test and pack
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # check out the repository
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            nodejs.org:443
+            registry.npmjs.org:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No dependency cache in a release build: a poisoned cache can't reach it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level low
+      - run: npm audit signatures
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+      - id: pack
+        name: Pack
+        run: |
+          mkdir -p out
+          npm pack --pack-destination out --json > out/pack.json
+          tarball="$(node -p 'require("./out/pack.json")[0].filename')"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "Contents:"
+          node -p 'require("./out/pack.json")[0].files.map(f => f.path).join("\n")'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: out/${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@axisma/openapi-react
+    permissions:
+      id-token: write # trusted publishing and provenance
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            nodejs.org:443
+            registry.npmjs.org:443
+            fulcio.sigstore.dev:443
+            rekor.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      - name: Publish
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          DRY_RUN: ${{ github.event_name != 'push' }}
+        run: |
+          # Trusted publishing needs npm 11.5.1 or later.
+          npm --version
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish "./$TARBALL" --provenance --access public --dry-run
+          else
+            npm publish "./$TARBALL" --provenance --access public
+          fi
+
+  github-release:
+    name: GitHub release
+    needs: [version, publish]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The release notes are this version's CHANGELOG.md section, or GitHub's generated notes
+      # for a version without one (the first release).
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          touch CHANGELOG.md
+          awk -v v="## $VERSION" '$0 == v {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" "${notes[@]}"
