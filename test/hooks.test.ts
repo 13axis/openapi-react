@@ -274,8 +274,15 @@ describe("useInfiniteQuery", () => {
         wrapper,
       );
       await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
-      await act(() => hook.result.current.fetchNextPage());
-      await act(() => hook.result.current.fetchNextPage());
+      // fetchNextPage resolves when the request is done, which can be before React renders
+      // the new page: wait for each page to show before reading or fetching the next one.
+      for (const pages of [2, 3]) {
+        await act(() => hook.result.current.fetchNextPage());
+        await waitFor(() => {
+          expect(hook.result.current.data.pages).toHaveLength(pages);
+          expect(hook.result.current.isFetching).toBe(false);
+        });
+      }
       const { data, hasNextPage } = hook.result.current;
       return { pages: data.pages.map((p: any) => p.items), pageParams: data.pageParams, hasNextPage };
     });
